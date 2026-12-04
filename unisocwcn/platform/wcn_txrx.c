@@ -128,15 +128,22 @@ static long int mdbg_comm_write(char *buf,
 			 ring_dev->flag_smp);
 		kfree(send_buf);
 	} else {
-		if (!sprdwcn_bus_list_alloc(
-				mdbg_proc_ops[MDBG_AT_TX_OPS].channel,
-				&head, &tail, &num)) {
-			head->buf = send_buf;
-			head->len = len;
-			head->next = NULL;
-			sprdwcn_bus_push_list(
-				mdbg_proc_ops[MDBG_AT_TX_OPS].channel,
-				head, tail, num);
+		int chn = mdbg_proc_ops[MDBG_AT_TX_OPS].channel;
+		int ret;
+
+		if (sprdwcn_bus_list_alloc(chn, &head, &tail, &num)) {
+			kfree(send_buf);
+			return -ENOMEM;
+		}
+		head->buf = send_buf;
+		head->len = len;
+		head->next = NULL;
+		ret = sprdwcn_bus_push_list(chn, head, tail, num);
+		if (ret) {
+			head->buf = NULL;
+			sprdwcn_bus_list_free(chn, head, tail, num);
+			kfree(send_buf);
+			return ret;
 		}
 	}
 
