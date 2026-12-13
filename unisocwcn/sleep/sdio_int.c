@@ -315,11 +315,16 @@ int sdio_pub_int_init(int irq)
 
 	atomic_set(&flag_pub_int_done, 1);
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0)
-	/*wakeup_source pointer*/
-	sdio_int.pub_int_ws = wakeup_source_create("pub_int_ws");
-	wakeup_source_add(sdio_int.pub_int_ws);
-#endif
+	if (sdio_int.pub_int_ws)
+		return 0;
+
+	/* Keep going with a NULL source on failure: the caller ignores
+	 * this init's error, and __pm_stay_awake()/__pm_relax() on NULL
+	 * are no-ops, so the IRQ and handler thread can still run.
+	 */
+	sdio_int.pub_int_ws = wakeup_source_register(NULL, "pub_int_ws");
+	if (!sdio_int.pub_int_ws)
+		pr_err("%s wakeup source register error\n", __func__);
 
 	init_completion(&(sdio_int.pub_int_completion));
 
@@ -335,26 +340,25 @@ EXPORT_SYMBOL(sdio_pub_int_init);
 
 int sdio_pub_int_deinit(void)
 {
-	if (sdio_int.pub_int_num <= 0)
-		return 0;
-
 	atomic_set(&flag_pub_int_done, 1);
 	if (pub_int_handle_task) {
-		disable_irq(sdio_int.pub_int_num);
+		if (sdio_int.pub_int_num > 0)
+			disable_irq(sdio_int.pub_int_num);
 		complete(&(sdio_int.pub_int_completion));
 		kthread_stop(pub_int_handle_task);
 		pub_int_handle_task = NULL;
 	}
 
 	sdio_power_notify = FALSE;
-	disable_irq(sdio_int.pub_int_num);
-	free_irq(sdio_int.pub_int_num, NULL);
+	if (sdio_int.pub_int_num > 0) {
+		disable_irq(sdio_int.pub_int_num);
+		free_irq(sdio_int.pub_int_num, NULL);
+	}
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0)
-	/*wakeup_source pointer*/
-	wakeup_source_remove(sdio_int.pub_int_ws);
-	wakeup_source_destroy(sdio_int.pub_int_ws);
-#endif
+	if (sdio_int.pub_int_ws) {
+		wakeup_source_unregister(sdio_int.pub_int_ws);
+		sdio_int.pub_int_ws = NULL;
+	}
 
 	SLP_MGR_INFO("%s ok!\n", __func__);
 
