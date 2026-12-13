@@ -112,7 +112,7 @@ static long int mdbg_comm_write(char *buf,
 	memcpy(send_buf + PUB_HEAD_RSV, buf, len);
 
 	str = strstr(send_buf + PUB_HEAD_RSV, SMP_HEAD_STR);
-	if (!str)
+	if (!str && len > ARMLOG_HEAD)
 		str = strstr(send_buf + PUB_HEAD_RSV + ARMLOG_HEAD,
 			     SMP_HEAD_STR);
 
