@@ -315,11 +315,11 @@ int sdio_pub_int_init(int irq)
 
 	atomic_set(&flag_pub_int_done, 1);
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0)
-	/*wakeup_source pointer*/
-	sdio_int.pub_int_ws = wakeup_source_create("pub_int_ws");
-	wakeup_source_add(sdio_int.pub_int_ws);
-#endif
+	sdio_int.pub_int_ws = wakeup_source_register(NULL, "pub_int_ws");
+	if (!sdio_int.pub_int_ws) {
+		pr_err("%s wakeup source register error\n", __func__);
+		return -ENOMEM;
+	}
 
 	init_completion(&(sdio_int.pub_int_completion));
 
@@ -350,11 +350,10 @@ int sdio_pub_int_deinit(void)
 	disable_irq(sdio_int.pub_int_num);
 	free_irq(sdio_int.pub_int_num, NULL);
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0)
-	/*wakeup_source pointer*/
-	wakeup_source_remove(sdio_int.pub_int_ws);
-	wakeup_source_destroy(sdio_int.pub_int_ws);
-#endif
+	if (sdio_int.pub_int_ws) {
+		wakeup_source_unregister(sdio_int.pub_int_ws);
+		sdio_int.pub_int_ws = NULL;
+	}
 
 	SLP_MGR_INFO("%s ok!\n", __func__);
 
