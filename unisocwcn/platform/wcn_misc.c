@@ -16,6 +16,7 @@
  */
 
 #include <linux/mutex.h>
+#include <linux/string.h>
 #include <linux/version.h>
 #include <linux/time.h>
 #if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
@@ -39,14 +40,6 @@ void mdbg_atcmd_owner_init(void)
 void mdbg_atcmd_owner_deinit(void)
 {
 	mutex_destroy(&s_atcmd_owner.lock);
-}
-
-static void mdbg_atcmd_owner_add(enum atcmd_owner owner)
-{
-	mutex_lock(&s_atcmd_owner.lock);
-	s_atcmd_owner.owner[s_atcmd_owner.tail % ATCMD_FIFO_MAX] = owner;
-	s_atcmd_owner.tail++;
-	mutex_unlock(&s_atcmd_owner.lock);
 }
 
 enum atcmd_owner mdbg_atcmd_owner_peek(void)
@@ -87,11 +80,16 @@ long int mdbg_send_atcmd(char *buf, long int len, enum atcmd_owner owner)
 {
 	long int sent_size = 0;
 
-	mdbg_atcmd_owner_add(owner);
+	/* mdbg_send() handles the smphead command locally; no response
+	 * comes back for it. */
+	bool smp = strnstr(buf, SMP_HEAD_STR, strnlen(buf, len)) != NULL;
 
-	/* confirm write finish */
 	mutex_lock(&s_atcmd_owner.lock);
+	s_atcmd_owner.owner[s_atcmd_owner.tail % ATCMD_FIFO_MAX] = owner;
+	s_atcmd_owner.tail++;
 	sent_size = mdbg_send(buf, len, MDBG_SUBTYPE_AT);
+	if (sent_size < 0 || smp)
+		s_atcmd_owner.tail--;
 	mutex_unlock(&s_atcmd_owner.lock);
 
 	WCN_DEBUG("%s, owner=%d\n", buf, owner);
