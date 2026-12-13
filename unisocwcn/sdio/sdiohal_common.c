@@ -253,34 +253,40 @@ void sdiohal_unlock_scan_ws(void)
 	__pm_relax(p_data->scan_ws);
 }
 
-static void sdiohal_wakelock_init(void)
+static void sdiohal_wakelock_deinit(void);
+
+static int sdiohal_wakelock_init(void)
 {
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0)
 	struct sdiohal_data_t *p_data = sdiohal_get_data();
 
-	/*wakeup_source pointer*/
-	p_data->tx_ws = wakeup_source_create("sdiohal_tx_wakelock");
-	wakeup_source_add(p_data->tx_ws);
-	p_data->rx_ws = wakeup_source_create("sdiohal_rx_wakelock");
-	wakeup_source_add(p_data->rx_ws);
-	p_data->scan_ws = wakeup_source_create("sdiohal_scan_wakelock");
-	wakeup_source_add(p_data->scan_ws);
-#endif
+	p_data->tx_ws = wakeup_source_register(NULL, "sdiohal_tx_wakelock");
+	p_data->rx_ws = wakeup_source_register(NULL, "sdiohal_rx_wakelock");
+	p_data->scan_ws = wakeup_source_register(NULL, "sdiohal_scan_wakelock");
+	if (!p_data->tx_ws || !p_data->rx_ws || !p_data->scan_ws) {
+		sdiohal_err("wakeup source register error\n");
+		sdiohal_wakelock_deinit();
+		return -ENOMEM;
+	}
+
+	return 0;
 }
 
 static void sdiohal_wakelock_deinit(void)
 {
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0)
 	struct sdiohal_data_t *p_data = sdiohal_get_data();
 
-	/*wakeup_source pointer*/
-	wakeup_source_remove(p_data->tx_ws);
-	wakeup_source_destroy(p_data->tx_ws);
-	wakeup_source_remove(p_data->rx_ws);
-	wakeup_source_destroy(p_data->rx_ws);
-	wakeup_source_remove(p_data->scan_ws);
-	wakeup_source_destroy(p_data->scan_ws);
-#endif
+	if (p_data->tx_ws) {
+		wakeup_source_unregister(p_data->tx_ws);
+		p_data->tx_ws = NULL;
+	}
+	if (p_data->rx_ws) {
+		wakeup_source_unregister(p_data->rx_ws);
+		p_data->rx_ws = NULL;
+	}
+	if (p_data->scan_ws) {
+		wakeup_source_unregister(p_data->scan_ws);
+		p_data->scan_ws = NULL;
+	}
 }
 
 /* for callback */
@@ -1441,7 +1447,9 @@ int sdiohal_misc_init(void)
 	int ret = 0;
 
 	sdiohal_completion_init();
-	sdiohal_wakelock_init();
+	ret = sdiohal_wakelock_init();
+	if (ret)
+		return ret;
 	sdiohal_callback_lock_init();
 	sdiohal_spinlock_init();
 	sdiohal_sleep_flag_init();
