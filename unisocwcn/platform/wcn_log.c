@@ -1,5 +1,6 @@
 #include <linux/cdev.h>
 #include <linux/delay.h>
+#include <linux/err.h>
 #include <linux/device.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -178,6 +179,8 @@ static ssize_t wcnlog_write(struct file *filp,
 	}
 
 	p_data = memdup_user(buf, count);
+	if (IS_ERR(p_data))
+		return PTR_ERR(p_data);
 	mutex_lock(&mdbg_dev->mdbg_lock);
 	sent_size = mdbg_send_atcmd(p_data, count, WCN_ATCMD_LOG);
 	mutex_unlock(&mdbg_dev->mdbg_lock);
