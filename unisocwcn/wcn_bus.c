@@ -151,15 +151,16 @@ int buf_list_alloc(int chn, struct mbuf_t **head,
 
 	pool = &(chn_inf->pool[chn]);
 
+	spin_lock_bh(&(pool->lock));
 	if ((*num <= 0) || (pool->free <= 0)) {
 		pr_err("[+]%s err, chn:%d num %d, free %d)\n",
 			__func__, chn, *num, pool->free);
 		*num = 0;
 		*head = *tail = NULL;
+		spin_unlock_bh(&(pool->lock));
 		return -1;
 	}
 
-	spin_lock_bh(&(pool->lock));
 	buf_pool_check(pool);
 	if (*num > pool->free)
 		*num = pool->free;
