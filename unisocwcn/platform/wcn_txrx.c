@@ -121,7 +121,9 @@ static long int mdbg_comm_write(char *buf,
 
 		/* for arm log to pc */
 		WCN_INFO("smp len:%ld,str:%s\n", len, str);
-		str[sizeof(SMP_HEAD_STR)] = 0;
+		if (str + sizeof(SMP_HEAD_STR) <=
+		    (char *)send_buf + PUB_HEAD_RSV + len)
+			str[sizeof(SMP_HEAD_STR)] = 0;
 		ret = kstrtol(&str[sizeof(SMP_HEAD_STR) - 1], 10,
 							&ring_dev->flag_smp);
 		WCN_INFO("smp ret:%d, flag_smp:%ld\n", ret,
