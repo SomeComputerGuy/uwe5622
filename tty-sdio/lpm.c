@@ -114,24 +114,27 @@ int  bluesleep_init(void)
 		retval = -ENOMEM;
 		goto fail;
 	}
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0)
-	tx_ws = wakeup_source_create("BT_TX_wakelock");
-	rx_ws = wakeup_source_create("BT_RX_wakelock");
-	wakeup_source_add(tx_ws);
-	wakeup_source_add(rx_ws);
-#endif
+	tx_ws = wakeup_source_register(NULL, "BT_TX_wakelock");
+	rx_ws = wakeup_source_register(NULL, "BT_RX_wakelock");
+	if (!tx_ws || !rx_ws) {
+		pr_err("wakeup source register error\n");
+		retval = -ENOMEM;
+		goto fail;
+	}
 	return 0;
 
 fail:
 	remove_proc_entry("btwrite", sleep_dir);
 	remove_proc_entry("sleep", bluetooth_dir);
 	remove_proc_entry("bluetooth", 0);
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0)
-	wakeup_source_remove(tx_ws);
-	wakeup_source_remove(rx_ws);
-	wakeup_source_destroy(tx_ws);
-	wakeup_source_destroy(rx_ws);
-#endif
+	if (tx_ws) {
+		wakeup_source_unregister(tx_ws);
+		tx_ws = NULL;
+	}
+	if (rx_ws) {
+		wakeup_source_unregister(rx_ws);
+		rx_ws = NULL;
+	}
 	return retval;
 }
 
@@ -141,12 +144,14 @@ void  bluesleep_exit(void)
 	remove_proc_entry("btwrite", sleep_dir);
 	remove_proc_entry("sleep", bluetooth_dir);
 	remove_proc_entry("bluetooth", 0);
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0)
-	wakeup_source_remove(tx_ws);
-	wakeup_source_remove(rx_ws);
-	wakeup_source_destroy(tx_ws);
-	wakeup_source_destroy(rx_ws);
-#endif
+	if (tx_ws) {
+		wakeup_source_unregister(tx_ws);
+		tx_ws = NULL;
+	}
+	if (rx_ws) {
+		wakeup_source_unregister(rx_ws);
+		rx_ws = NULL;
+	}
 }
 
 /*module_init(bluesleep_init);*/
