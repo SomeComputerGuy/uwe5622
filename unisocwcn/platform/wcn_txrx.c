@@ -225,6 +225,9 @@ long int mdbg_send(char *buf, long int len, unsigned int subtype)
 {
 	long int sent_size = 0;
 
+	if (!ring_dev)
+		return -ENODEV;
+
 	WCN_DEBUG("BYTE MODE");
 	__pm_stay_awake(ring_dev->rw_ws);
 	sent_size = mdbg_comm_write(buf, len, subtype);
@@ -298,14 +301,17 @@ int mdbg_ring_init(void)
 	ring_dev->ring = mdbg_ring_alloc(MDBG_RX_RING_SIZE);
 	if (!(ring_dev->ring)) {
 		WCN_ERR("Ring malloc error.");
+		kfree(ring_dev);
+		ring_dev = NULL;
 		return -MDBG_ERR_MALLOC_FAIL;
 	}
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0)
-	/*wakeup_source pointer*/
-	ring_dev->rw_ws = wakeup_source_create("mdbg_wake_lock");
-	wakeup_source_add(ring_dev->rw_ws);
-#endif
+	/* The probe ignores this init's error, so keep going with a NULL
+	 * source: __pm_stay_awake()/__pm_relax() on NULL are no-ops.
+	 */
+	ring_dev->rw_ws = wakeup_source_register(NULL, "mdbg_wake_lock");
+	if (!ring_dev->rw_ws)
+		WCN_ERR("wakeup source register error.");
 	spin_lock_init(&ring_dev->rw_lock);
 	mutex_init(&ring_dev->mdbg_read_mutex);
 	INIT_LIST_HEAD(&ring_dev->rx_head);
@@ -323,6 +329,9 @@ void mdbg_ring_remove(void)
 {
 	struct ring_rx_data *pos, *next;
 
+	if (!ring_dev)
+		return;
+
 	MDBG_FUNC_ENTERY;
 	mdbg_pt_ring_unreg();
 	cancel_work_sync(&ring_dev->rx_task);
@@ -332,11 +341,8 @@ void mdbg_ring_remove(void)
 	}
 	mutex_destroy(&ring_dev->mdbg_read_mutex);
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0)
-	/*wakeup_source pointer*/
-	wakeup_source_remove(ring_dev->rw_ws);
-	wakeup_source_destroy(ring_dev->rw_ws);
-#endif
+	if (ring_dev->rw_ws)
+		wakeup_source_unregister(ring_dev->rw_ws);
 
 	mdbg_ring_destroy(ring_dev->ring);
 	mdbg_dev->ring_dev = NULL;
