@@ -560,7 +560,16 @@ static int mtty_tty_driver_init(struct mtty_device *device)
 static void mtty_tty_driver_exit(struct mtty_device *device)
 {
 	struct tty_driver *driver = device->driver;
+	struct tty_struct *tty;
 	int i;
+
+	/* Hang up first: userspace may hold ttyBT0 open with the HCI
+	 * ldisc attached, and its flush path dereferences this port
+	 * through the tty_struct. The hangup kills the ldisc (which
+	 * unregisters the hci_dev); freeing the port underneath it
+	 * oopses on the next rfkill register (z2-j788).
+	 */
+	tty_port_tty_hangup(device->port, false);
 
 	/* tty_register_driver created a sysfs device per minor;
 	 * tty_unregister_driver does not remove them, so a rebind
@@ -571,6 +580,16 @@ static void mtty_tty_driver_exit(struct mtty_device *device)
 	tty_unregister_driver(driver);
 	tty_driver_kref_put(driver);
 	tty_port_destroy(device->port);
+
+	/* A still-open tty_struct points at this port until release;
+	 * only free the allocation when none is attached.
+	 */
+	tty = tty_port_tty_get(device->port);
+	if (!tty)
+		kfree(device->port);
+	else
+		tty_kref_put(tty);
+	device->port = NULL;
 }
 
 __attribute__((unused))
@@ -860,7 +879,6 @@ static int mtty_remove(struct platform_device *pdev)
 	mtty_tty_driver_exit(mtty);
 	sprdwcn_bus_chn_deinit(&bt_rx_ops);
 	sprdwcn_bus_chn_deinit(&bt_tx_ops);
-	kfree(mtty->port);
 	mtty_destroy_pdata(&mtty->pdata);
 	flush_workqueue(mtty->bt_rx_workqueue);
 	destroy_workqueue(mtty->bt_rx_workqueue);
