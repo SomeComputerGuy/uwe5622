@@ -195,6 +195,9 @@ void sdiohal_lock_tx_ws(void)
 {
 	struct sdiohal_data_t *p_data = sdiohal_get_data();
 
+	if (unlikely(p_data->flag_init != true))
+		return;
+
 	if (atomic_read(&p_data->flag_suspending))
 		return;
 
@@ -219,6 +222,9 @@ void sdiohal_unlock_tx_ws(void)
 void sdiohal_lock_rx_ws(void)
 {
 	struct sdiohal_data_t *p_data = sdiohal_get_data();
+
+	if (unlikely(p_data->flag_init != true))
+		return;
 
 	if (atomic_read(&p_data->flag_suspending) ||
 		atomic_read(&p_data->rx_wake_flag))
