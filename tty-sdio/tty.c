@@ -560,7 +560,14 @@ static int mtty_tty_driver_init(struct mtty_device *device)
 static void mtty_tty_driver_exit(struct mtty_device *device)
 {
 	struct tty_driver *driver = device->driver;
+	int i;
 
+	/* tty_register_driver created a sysfs device per minor;
+	 * tty_unregister_driver does not remove them, so a rebind
+	 * would fail with -EEXIST on ttyBT0 without this.
+	 */
+	for (i = 0; i < driver->num; i++)
+		tty_unregister_device(driver, i);
 	tty_unregister_driver(driver);
 	tty_driver_kref_put(driver);
 	tty_port_destroy(device->port);
