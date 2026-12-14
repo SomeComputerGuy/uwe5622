@@ -2416,6 +2416,22 @@ void sdiohal_exit(void)
 #ifdef CONFIG_DEBUG_FS
 	sdiohal_debug_deinit();
 #endif
+	/* Quiesce the RX IRQ users before the wakeup sources are
+	 * unregistered below: sdiohal_remove_card() returns without
+	 * freeing the IRQ on the AW/AML boards, so the handler could
+	 * otherwise lock a freed source. sdiohal_remove() releases or
+	 * frees the IRQ again on the paths that reach it, which is
+	 * safe after this.
+	 */
+	if (p_data->irq_type == SDIOHAL_RX_INBAND_IRQ) {
+		sdio_claim_host(p_data->sdio_func[FUNC_1]);
+		sdio_release_irq(p_data->sdio_func[FUNC_1]);
+		sdio_release_host(p_data->sdio_func[FUNC_1]);
+	} else if ((p_data->irq_type == SDIOHAL_RX_EXTERNAL_IRQ) &&
+		(p_data->irq_num > 0)) {
+		disable_irq(p_data->irq_num);
+		synchronize_irq(p_data->irq_num);
+	}
 	if (WCN_CARD_EXIST(&p_data->xmit_cnt)) {
 		sdiohal_info("Already exist card!\n");
 		sdiohal_remove_card();
