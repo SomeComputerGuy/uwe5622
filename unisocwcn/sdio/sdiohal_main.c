@@ -2423,7 +2423,8 @@ void sdiohal_exit(void)
 	 * frees the IRQ again on the paths that reach it, which is
 	 * safe after this.
 	 */
-	if (p_data->irq_type == SDIOHAL_RX_INBAND_IRQ) {
+	if ((p_data->irq_type == SDIOHAL_RX_INBAND_IRQ) &&
+		p_data->sdio_func[FUNC_1]) {
 		sdio_claim_host(p_data->sdio_func[FUNC_1]);
 		sdio_release_irq(p_data->sdio_func[FUNC_1]);
 		sdio_release_host(p_data->sdio_func[FUNC_1]);
