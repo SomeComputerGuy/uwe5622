@@ -2256,7 +2256,23 @@ int sdiohal_scan_card(void)
 
 #ifdef CONFIG_AW_BOARD
 	if (!p_data->sdio_func[FUNC_1] && sdiohal_saved_func1) {
+		struct sdio_func *func0 = NULL;
+		/* FUNC_0 is a copy of func1 made in sdiohal_get_dev_func()
+		 * at probe; the download path claims the host through it,
+		 * so recreate it as the probe does or it stays NULL here.
+		 */
+		if (!p_data->sdio_func[FUNC_0]) {
+			func0 = kmemdup(sdiohal_saved_func1,
+					sizeof(*sdiohal_saved_func1),
+					GFP_KERNEL);
+			if (!func0)
+				return -ENOMEM;
+			func0->num = 0;
+			func0->max_blksize = SDIOHAL_BLK_SIZE;
+		}
 		p_data->sdio_func[FUNC_1] = sdiohal_saved_func1;
+		if (func0)
+			p_data->sdio_func[FUNC_0] = func0;
 		if (sdiohal_saved_func1->card)
 			p_data->sdio_dev_host =
 				sdiohal_saved_func1->card->host;
