@@ -133,6 +133,8 @@ extern struct mchn_ops_t mdbg_proc_ops[MDBG_ASSERT_RX_OPS + 1];
 int mdbg_ring_init(void);
 void mdbg_ring_remove(void);
 long int mdbg_send(char *buf, long int len, unsigned int subtype);
+long int mdbg_send_local(char *buf, long int len, unsigned int subtype,
+			 bool *handled_locally);
 long int mdbg_receive(void *buf, long int len);
 int mdbg_tx_cb(int channel, struct mbuf_t *head,
 	       struct mbuf_t *tail, int num);
