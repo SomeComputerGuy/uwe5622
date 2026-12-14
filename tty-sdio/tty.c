@@ -79,7 +79,13 @@ struct mtty_device {
 	/*struct tasklet_struct rx_task;*/
 	struct work_struct bt_rx_work;
 	struct workqueue_struct *bt_rx_workqueue;
+	struct kref ref;
 };
+
+static void mtty_device_release(struct kref *ref)
+{
+	kfree(container_of(ref, struct mtty_device, ref));
+}
 
 static struct mtty_device *mtty_dev;
 static unsigned int que_task = 1;
@@ -385,6 +391,10 @@ static int mtty_open(struct tty_struct *tty, struct file *filp)
 
 	mtty->tty = tty;
 	tty->driver_data = (void *)mtty;
+	/* port->tty is what the hangup helpers look up; mtty_open does
+	 * not go through tty_port_open, so set it here (and clear in close).
+	 */
+	tty_port_tty_set(tty->port, tty);
 
 	atomic_set(&mtty->state, MTTY_STATE_OPEN);
 	que_task = 0;
@@ -409,6 +419,7 @@ static void mtty_close(struct tty_struct *tty, struct file *filp)
 	}
 
 	atomic_set(&mtty->state, MTTY_STATE_CLOSE);
+	tty_port_tty_set(tty->port, NULL);
 	sitm_cleanup();
 
 	if (data_dump != NULL) {
@@ -495,7 +506,34 @@ static unsigned int mtty_write_room(struct tty_struct *tty)
 	return UINT_MAX;
 }
 
+static int mtty_install(struct tty_driver *driver, struct tty_struct *tty)
+{
+	struct mtty_device *mtty = driver->driver_state;
+	int ret;
+
+	tty->driver_data = mtty;
+	mtty->tty = tty;
+	kref_get(&mtty->ref);
+	ret = tty_port_install(tty_port_get(mtty->port), driver, tty);
+	if (ret) {
+		tty_port_put(tty->port);
+		kref_put(&mtty->ref, mtty_device_release);
+	}
+	return ret;
+}
+
+static void mtty_cleanup(struct tty_struct *tty)
+{
+	struct mtty_device *mtty = tty->driver_data;
+
+	tty_port_put(tty->port);
+	if (mtty)
+		kref_put(&mtty->ref, mtty_device_release);
+}
+
 static const struct tty_operations mtty_ops = {
+	.install = mtty_install,
+	.cleanup = mtty_cleanup,
 	.open  = mtty_open,
 	.close = mtty_close,
 	.write = mtty_write_plus,
@@ -526,7 +564,8 @@ static int mtty_tty_driver_init(struct mtty_device *device)
 
 	driver = tty_alloc_driver(MTTY_DEV_MAX_NR * 2, 0);
 	if (IS_ERR(driver)) {
-		tty_port_destroy(device->port);
+		tty_port_put(device->port);
+		device->port = NULL;
 		return PTR_ERR(driver);
 	}
 
@@ -551,7 +590,8 @@ static int mtty_tty_driver_init(struct mtty_device *device)
 	ret = tty_register_driver(driver);
 	if (ret) {
 		tty_driver_kref_put(driver);
-		tty_port_destroy(device->port);
+		tty_port_put(device->port);
+		device->port = NULL;
 		return ret;
 	}
 	return ret;
@@ -560,16 +600,7 @@ static int mtty_tty_driver_init(struct mtty_device *device)
 static void mtty_tty_driver_exit(struct mtty_device *device)
 {
 	struct tty_driver *driver = device->driver;
-	struct tty_struct *tty;
 	int i;
-
-	/* Hang up first: userspace may hold ttyBT0 open with the HCI
-	 * ldisc attached, and its flush path dereferences this port
-	 * through the tty_struct. The hangup kills the ldisc (which
-	 * unregisters the hci_dev); freeing the port underneath it
-	 * oopses on the next rfkill register (z2-j788).
-	 */
-	tty_port_tty_hangup(device->port, false);
 
 	/* tty_register_driver created a sysfs device per minor;
 	 * tty_unregister_driver does not remove them, so a rebind
@@ -577,18 +608,16 @@ static void mtty_tty_driver_exit(struct mtty_device *device)
 	 */
 	for (i = 0; i < driver->num; i++)
 		tty_unregister_device(driver, i);
+
+	/* vhangup, not hangup: kill the ldisc synchronously so no hci_dev
+	 * flush can reach this port after remove returns (z2-j788).
+	 * The tty's port/mtty refs keep both alive until its release.
+	 */
+	tty_port_tty_vhangup(device->port);
+
 	tty_unregister_driver(driver);
 	tty_driver_kref_put(driver);
-	tty_port_destroy(device->port);
-
-	/* A still-open tty_struct points at this port until release;
-	 * only free the allocation when none is attached.
-	 */
-	tty = tty_port_tty_get(device->port);
-	if (!tty)
-		kfree(device->port);
-	else
-		tty_kref_put(tty);
+	tty_port_put(device->port);
 	device->port = NULL;
 }
 
@@ -739,10 +768,10 @@ static int  mtty_probe(struct platform_device *pdev)
 	}
 
 	mtty->pdata = pdata;
+	kref_init(&mtty->ref);
 	rval = mtty_tty_driver_init(mtty);
 	if (rval) {
-		kfree(mtty->port);
-		kfree(mtty);
+		kref_put(&mtty->ref, mtty_device_release);
 		mtty_destroy_pdata(&pdata);
 		pr_err("regitster notifier failed (%d)\n", rval);
 		return rval;
@@ -883,7 +912,7 @@ static int mtty_remove(struct platform_device *pdev)
 	flush_workqueue(mtty->bt_rx_workqueue);
 	destroy_workqueue(mtty->bt_rx_workqueue);
 	/*tasklet_kill(&mtty->rx_task);*/
-	kfree(mtty);
+	kref_put(&mtty->ref, mtty_device_release);
 	platform_set_drvdata(pdev, NULL);
 //#ifdef KERNEL_VERSION_414
 	sysfs_remove_group(&pdev->dev.kobj, &bluetooth_group);
