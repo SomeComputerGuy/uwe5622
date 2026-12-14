@@ -346,8 +346,12 @@ int log_dev_init(void)
 	init_waitqueue_head(&mdbg_dev->rxwait);
 	init_waitqueue_head(&mdbg_wait);
 	err = mdbg_ring_init();
-	if (err < 0)
+	if (err < 0) {
+		mutex_destroy(&mdbg_dev->mdbg_lock);
+		kfree(mdbg_dev);
+		mdbg_dev = NULL;
 		return -ENOMEM;
+	}
 
 	log_cdev_init();
 	mdbg_dev->exit_flag = 0;
@@ -357,6 +361,9 @@ int log_dev_init(void)
 
 int log_dev_exit(void)
 {
+	if (!mdbg_dev)
+		return 0;
+
 	mdbg_dev->exit_flag = 1;
 	log_cdev_exit();
 
@@ -364,6 +371,7 @@ int log_dev_exit(void)
 	mdbg_ring_remove();
 	mutex_destroy(&mdbg_dev->mdbg_lock);
 	kfree(mdbg_dev);
+	mdbg_dev = NULL;
 
 	return 0;
 }
