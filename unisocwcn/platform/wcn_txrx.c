@@ -95,12 +95,16 @@ long mdbg_content_len(void)
 }
 
 static long int mdbg_comm_write(char *buf,
-				long int len, unsigned int subtype)
+				long int len, unsigned int subtype,
+				bool *handled_locally)
 {
 	unsigned char *send_buf = NULL;
 	char *str = NULL;
 	struct mbuf_t *head, *tail;
 	int num = 1;
+
+	if (handled_locally)
+		*handled_locally = false;
 
 	if (unlikely(marlin_get_module_status() != true)) {
 		WCN_ERR("WCN module have not open\n");
@@ -118,6 +122,9 @@ static long int mdbg_comm_write(char *buf,
 
 	if (str) {
 		int ret;
+
+		if (handled_locally)
+			*handled_locally = true;
 
 		/* for arm log to pc */
 		WCN_INFO("smp len:%ld,str:%s\n", len, str);
@@ -230,7 +237,8 @@ int mdbg_log_read(int channel, struct mbuf_t *head,
 	return 0;
 }
 
-long int mdbg_send(char *buf, long int len, unsigned int subtype)
+static long int mdbg_send_inner(char *buf, long int len,
+				unsigned int subtype, bool *handled_locally)
 {
 	long int sent_size = 0;
 
@@ -239,12 +247,24 @@ long int mdbg_send(char *buf, long int len, unsigned int subtype)
 
 	WCN_DEBUG("BYTE MODE");
 	__pm_stay_awake(ring_dev->rw_ws);
-	sent_size = mdbg_comm_write(buf, len, subtype);
+	sent_size = mdbg_comm_write(buf, len, subtype, handled_locally);
 	__pm_relax(ring_dev->rw_ws);
 
 	return sent_size;
 }
+
+long int mdbg_send(char *buf, long int len, unsigned int subtype)
+{
+	return mdbg_send_inner(buf, len, subtype, NULL);
+}
 EXPORT_SYMBOL_GPL(mdbg_send);
+
+long int mdbg_send_local(char *buf, long int len, unsigned int subtype,
+			 bool *handled_locally)
+{
+	return mdbg_send_inner(buf, len, subtype, handled_locally);
+}
+EXPORT_SYMBOL_GPL(mdbg_send_local);
 
 long int mdbg_receive(void *buf, long int len)
 {
