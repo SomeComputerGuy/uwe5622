@@ -215,8 +215,10 @@ int sdiohal_rx_thread(void *data)
 			sdiohal_rx_wait();
 		else
 			sdiohal_rx_down();
-		if (p_data->exit_flag)
+		if (p_data->exit_flag) {
+			sdiohal_unlock_rx_ws();
 			break;
+		}
 		if (!WCN_CARD_EXIST(&p_data->xmit_cnt)) {
 			sdiohal_err("%s line %d not have card\n",
 				    __func__, __LINE__);
