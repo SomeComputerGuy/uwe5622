@@ -79,16 +79,16 @@ void mdbg_atcmd_clean(void)
 long int mdbg_send_atcmd(char *buf, long int len, enum atcmd_owner owner)
 {
 	long int sent_size = 0;
-
-	/* mdbg_send() handles the smphead command locally; no response
-	 * comes back for it. */
-	bool smp = strnstr(buf, SMP_HEAD_STR, strnlen(buf, len)) != NULL;
+	bool handled_locally = false;
 
 	mutex_lock(&s_atcmd_owner.lock);
 	s_atcmd_owner.owner[s_atcmd_owner.tail % ATCMD_FIFO_MAX] = owner;
 	s_atcmd_owner.tail++;
-	sent_size = mdbg_send(buf, len, MDBG_SUBTYPE_AT);
-	if (sent_size < 0 || smp)
+	sent_size = mdbg_send_local(buf, len, MDBG_SUBTYPE_AT,
+				    &handled_locally);
+	/* A locally handled command gets no response, so it queues
+	 * no owner. */
+	if (sent_size < 0 || handled_locally)
 		s_atcmd_owner.tail--;
 	mutex_unlock(&s_atcmd_owner.lock);
 
