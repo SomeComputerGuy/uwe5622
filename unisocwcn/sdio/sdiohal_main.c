@@ -1934,6 +1934,12 @@ void sdiohal_set_card_present(bool enable)
 }
 #endif
 
+/* The card stays enumerated across an uwe_bsp remove on AW boards
+ * (sdiohal_remove_card() returns early there) while sdiohal_exit()
+ * frees the p_data holding its funcs; keep func1 for the rescan.
+ */
+static struct sdio_func *sdiohal_saved_func1;
+
 static int sdiohal_probe(struct sdio_func *func,
 	const struct sdio_device_id *id)
 {
@@ -1963,6 +1969,8 @@ static int sdiohal_probe(struct sdio_func *func,
 		sdiohal_err("get func err\n");
 		return ret;
 	}
+	if (p_data->sdio_func[FUNC_1])
+		sdiohal_saved_func1 = p_data->sdio_func[FUNC_1];
 
 	sdiohal_debug("get func ok:0x%p card:0x%p host_mmc:0x%p\n",
 		      p_data->sdio_func[FUNC_1],
@@ -2244,6 +2252,18 @@ int sdiohal_scan_card(void)
 	 * reset and reinit sdio host and slave is needed.
 	 */
 	sdio_reinit();
+#endif
+
+#ifdef CONFIG_AW_BOARD
+	if (!p_data->sdio_func[FUNC_1] && sdiohal_saved_func1) {
+		p_data->sdio_func[FUNC_1] = sdiohal_saved_func1;
+		if (sdiohal_saved_func1->card)
+			p_data->sdio_dev_host =
+				sdiohal_saved_func1->card->host;
+		if (!WCN_CARD_EXIST(&p_data->xmit_cnt))
+			atomic_sub(SDIOHAL_REMOVE_CARD_VAL,
+				   &p_data->xmit_cnt);
+	}
 #endif
 
 	if (WCN_CARD_EXIST(&p_data->xmit_cnt)) {
